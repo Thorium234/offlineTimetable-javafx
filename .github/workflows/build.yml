@@ -22,7 +22,7 @@ jobs:
           cache: maven
 
       - name: Build with Maven
-        run: mvn -B clean package -DskipTests
+        run: mvn -B clean install -DskipTests
 
       - name: Extract version
         id: version
@@ -39,7 +39,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item thorium-ui\target\thorium-ui-*.jar dist\
-          mvn -B -pl thorium-ui dependency:copy-dependencies -DoutputDirectory=dist -DincludeScope=runtime
+          mvn -B -pl thorium-ui -am dependency:copy-dependencies -DoutputDirectory=dist -DincludeScope=runtime
 
       - name: Create app image with jpackage
         shell: pwsh
