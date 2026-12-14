@@ -2,6 +2,8 @@ package com.thorium.ui.controller;
 
 import com.thorium.application.dto.SchoolSettingsDto;
 import com.thorium.ui.di.AppContext;
+import com.thorium.ui.update.AppVersion;
+import com.thorium.ui.update.UpdateManager;
 import com.thorium.ui.util.IconUtil;
 import javafx.fxml.FXML;
 import javafx.scene.control.*;
@@ -20,12 +22,17 @@ public class SettingsController {
     @FXML private Button saveBtn;
     @FXML private Button generateSampleDataBtn;
     @FXML private Button clearDbBtn;
+    @FXML private Label currentVersionLabel;
+    @FXML private Label updateStatusLabel;
+    @FXML private Button checkUpdateBtn;
 
     @FXML
     private void initialize() {
         IconUtil.addIcon(saveBtn, IconUtil.SAVE, "#2563eb");
         IconUtil.addIcon(generateSampleDataBtn, IconUtil.REFRESH, "#ffffff");
         IconUtil.addIcon(clearDbBtn, IconUtil.DELETE, "#ffffff");
+        IconUtil.addIcon(checkUpdateBtn, IconUtil.REFRESH, "#ffffff");
+        currentVersionLabel.setText("Current version: " + AppVersion.current());
         totalPeriodsSpinner.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(1, 20, 15));
         durationSpinner.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(20, 60, 40));
         populateTimeOptions(startTimeCombo);
@@ -111,6 +118,12 @@ public class SettingsController {
             var s = AppContext.get().schoolSettingsUseCase().getSettings();
             AppContext.get().periodConfigurationUseCase().recalculateMasterTimeline(s);
         } catch (Exception ignored) {}
+    }
+
+    @FXML
+    private void onCheckUpdate() {
+        updateStatusLabel.setText("Checking...");
+        UpdateManager.checkNow(checkUpdateBtn.getScene().getWindow());
     }
 
     private void showMessage(String msg, boolean error) {

@@ -54,6 +54,19 @@
                     </HBox>
                 </VBox>
             </VBox>
+            <VBox spacing="0" styleClass="card">
+                <HBox alignment="CENTER_LEFT" spacing="8" styleClass="card-header">
+                    <Label text="Updates" styleClass="card-title"/>
+                    <Region HBox.hgrow="ALWAYS"/>
+                </HBox>
+                <VBox spacing="8" styleClass="card-body">
+                    <Label fx:id="currentVersionLabel" styleClass="card-subtitle"/>
+                    <Label fx:id="updateStatusLabel" styleClass="card-subtitle"/>
+                    <HBox spacing="8">
+                        <Button fx:id="checkUpdateBtn" text="Check for Updates" onAction="#onCheckUpdate" styleClass="btn-primary"/>
+                    </HBox>
+                </VBox>
+            </VBox>
             <Label fx:id="messageLabel" styleClass="msg-label"/>
         </VBox>
     </ScrollPane>
