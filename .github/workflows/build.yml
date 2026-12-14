@@ -2,14 +2,14 @@ name: Build Thorium
 
 on:
   push:
-    tags:
-      - 'v*'
   workflow_dispatch:
   pull_request:
 
 jobs:
   build:
     runs-on: windows-2022
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -21,48 +21,112 @@ jobs:
           java-version: '21'
           cache: maven
 
-      - name: Build with Maven
-        run: mvn -B clean install -DskipTests
-
       - name: Extract version
         id: version
         shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            echo "VERSION=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
+            VERSION="${GITHUB_REF#refs/tags/v}"
+            TAG_NAME="${GITHUB_REF#refs/tags/}"
           else
-            VERSION=$(grep -m1 '<version>' thorium-ui/pom.xml | sed -E 's/.*<version>(.*)<\/version>.*/\1/')
-            VERSION=${VERSION%-SNAPSHOT}
-            echo "VERSION=${VERSION}" >> "$GITHUB_OUTPUT"
+            LINE=$(grep -m1 '<version>' thorium-ui/pom.xml)
+            RE='<version>([^<]+)</version>'
+            if [[ "${LINE}" =~ $RE ]]; then
+              BASE_VERSION="${BASH_REMATCH[1]}"
+            else
+              echo "::error::Could not parse base version from thorium-ui/pom.xml."
+              exit 1
+            fi
+            BASE_VERSION=${BASE_VERSION%-SNAPSHOT}
+            RESPONSE_FILE=$(mktemp)
+            HTTP_CODE=$(curl -sS -o "${RESPONSE_FILE}" -w "%{http_code}" \
+              -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              https://api.github.com/repos/Thorium234/offlineTimetable-javafx/releases/latest) || {
+                echo "::error::Failed to call GitHub latest-release API (curl error)."
+                exit 1
+              }
+            if [[ "${HTTP_CODE}" != "200" ]]; then
+              echo "::error::GitHub latest-release API returned HTTP ${HTTP_CODE}; no current version to increment."
+              cat "${RESPONSE_FILE}" >&2 || true
+              exit 1
+            fi
+            LATEST_LINE=$(grep -o '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' "${RESPONSE_FILE}" || true)
+            RE='"tag_name"[[:space:]]*:[[:space:]]*"([^"]*)"'
+            if [[ "${LATEST_LINE}" =~ $RE ]]; then
+              LATEST="${BASH_REMATCH[1]}"
+            else
+              LATEST=""
+            fi
+            if [[ -z "${LATEST}" ]]; then
+              echo "::error::Latest release response contained no tag_name."
+              exit 1
+            fi
+            CURRENT="${LATEST#v}"
+            if [[ "${CURRENT}" == *.* ]]; then
+              PREFIX="${CURRENT%.*}"
+              LAST="${CURRENT##*.}"
+            else
+              PREFIX=""
+              LAST="${CURRENT}"
+            fi
+            NUMBER="${LAST%%[^0-9]*}"
+            if [[ -z "${NUMBER}" ]]; then
+              echo "::error::Could not parse a numeric version from tag ${LATEST}."
+              exit 1
+            fi
+            NUMBER=$((NUMBER + 1))
+            if [[ -n "${PREFIX}" ]]; then
+              VERSION="${PREFIX}.${NUMBER}"
+            else
+              VERSION="${NUMBER}"
+            fi
+            TAG_NAME="v${VERSION}"
           fi
+          echo "VERSION=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "TAG_NAME=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Set project version
+        shell: bash
+        run: |
+          set -euo pipefail
+          mvn -B versions:set -DnewVersion="${{ steps.version.outputs.VERSION }}" -DgenerateBackupPoms=false
+
+      - name: Build with Maven
+        run: mvn -B clean install -DskipTests
 
       - name: Prepare distribution folder
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item thorium-ui\target\thorium-ui-*.jar dist\
+          Copy-Item thorium-ui\\target\\thorium-ui-*.jar dist\\
           mvn -B -pl thorium-ui -am dependency:copy-dependencies -DoutputDirectory=dist -DincludeScope=runtime
 
       - name: Create app image with jpackage
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path target\app-image | Out-Null
-          $jar = (Get-ChildItem dist\thorium-ui-*.jar | Select-Object -First 1).Name
-          jpackage --type app-image --name Thorium --app-version "${{ steps.version.outputs.VERSION }}" --vendor Thorium --dest target\app-image --input dist --main-jar $jar --main-class com.thorium.ui.ThoriumApp --java-options "-Xmx512m"
+          New-Item -ItemType Directory -Force -Path target\\app-image | Out-Null
+          $jar = (Get-ChildItem dist\\thorium-ui-*.jar | Select-Object -First 1).Name
+          jpackage --type app-image --name Thorium --app-version "${{ steps.version.outputs.VERSION }}" --vendor Thorium --dest target\\app-image --input dist --main-jar $jar --main-class com.thorium.ui.ThoriumApp --java-options "-Xmx512m"
 
       - name: Build installer with Inno Setup
         shell: pwsh
         run: |
-          iscc "/DMyAppVersion=${{ steps.version.outputs.VERSION }}" installer\thorium.iss
+          iscc "/DMyAppVersion=${{ steps.version.outputs.VERSION }}" installer\\thorium.iss
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
           name: Thorium-Installer
-          path: dist\Thorium-Setup-*.exe
+          path: dist\\Thorium-Setup-*.exe
 
       - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
-          files: dist\Thorium-Setup-*.exe
+          tag_name: ${{ steps.version.outputs.TAG_NAME }}
+          name: ${{ steps.version.outputs.TAG_NAME }}
+          files: dist\\Thorium-Setup-*.exe
