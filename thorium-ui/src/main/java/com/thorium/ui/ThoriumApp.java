@@ -12,6 +12,8 @@ import javafx.scene.shape.SVGPath;
 import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
 
+import com.thorium.ui.update.UpdateManager;
+
 import java.nio.file.Path;
 import java.nio.file.Paths;
 
@@ -35,6 +37,7 @@ public class ThoriumApp extends Application {
         stage.setMinWidth(960);
         stage.setMinHeight(640);
         stage.show();
+        UpdateManager.checkInBackground(stage);
     }
 
     private Image createAppIcon() {

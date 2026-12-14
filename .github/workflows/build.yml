@@ -1,0 +1,68 @@
+name: Build Thorium
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Build with Maven
+        run: mvn -B clean install -DskipTests
+
+      - name: Extract version
+        id: version
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "VERSION=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
+          else
+            VERSION=$(grep -m1 '<version>' thorium-ui/pom.xml | sed -E 's/.*<version>(.*)<\/version>.*/\1/')
+            VERSION=${VERSION%-SNAPSHOT}
+            echo "VERSION=${VERSION}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Prepare distribution folder
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item thorium-ui\target\thorium-ui-*.jar dist\
+          mvn -B -pl thorium-ui -am dependency:copy-dependencies -DoutputDirectory=dist -DincludeScope=runtime
+
+      - name: Create app image with jpackage
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path target\app-image | Out-Null
+          $jar = (Get-ChildItem dist\thorium-ui-*.jar | Select-Object -First 1).Name
+          jpackage --type app-image --name Thorium --app-version "${{ steps.version.outputs.VERSION }}" --vendor Thorium --dest target\app-image --input dist --main-jar $jar --main-class com.thorium.ui.ThoriumApp --java-options "-Xmx512m"
+
+      - name: Build installer with Inno Setup
+        shell: pwsh
+        run: |
+          iscc "/DMyAppVersion=${{ steps.version.outputs.VERSION }}" installer\thorium.iss
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Thorium-Installer
+          path: dist\Thorium-Setup-*.exe
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist\Thorium-Setup-*.exe
