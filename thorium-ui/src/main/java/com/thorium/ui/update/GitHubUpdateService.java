@@ -40,15 +40,12 @@ public class GitHubUpdateService {
         String body = findString(json, "body");
 
         List<String> urls = findAll(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+)\"");
-        List<String> names = findAll(json, "\"name\"\\s*:\\s*\"([^\"]+)\"");
         String assetUrl = null;
         String assetName = null;
-        for (int i = 0; i < urls.size(); i++) {
-            String url = urls.get(i);
-            String n = i < names.size() ? names.get(i) : "";
+        for (String url : urls) {
             if (url.toLowerCase().endsWith(".exe")) {
                 assetUrl = url;
-                assetName = n.isEmpty() ? url.substring(url.lastIndexOf('/') + 1) : n;
+                assetName = url.substring(url.lastIndexOf('/') + 1);
                 break;
             }
         }
