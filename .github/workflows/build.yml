@@ -30,34 +30,49 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             VERSION="${GITHUB_REF#refs/tags/v}"
             TAG_NAME="${GITHUB_REF#refs/tags/}"
           else
             BASE_VERSION=$(grep -m1 '<version>' thorium-ui/pom.xml | sed -E 's/.*<version>(.*)<\/version>.*/\1/')
             BASE_VERSION=${BASE_VERSION%-SNAPSHOT}
-            LATEST=$(curl -s -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-              https://api.github.com/repos/Thorium234/offlineTimetable-javafx/releases/latest | \
-              grep -o '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' | \
-              sed -E 's/.*"([^"]+)"$/\1/')
+            RESPONSE_FILE=$(mktemp)
+            HTTP_CODE=$(curl -sS -o "${RESPONSE_FILE}" -w "%{http_code}" \
+              -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              https://api.github.com/repos/Thorium234/offlineTimetable-javafx/releases/latest) || {
+                echo "::error::Failed to call GitHub latest-release API (curl error)."
+                exit 1
+              }
+            if [[ "${HTTP_CODE}" != "200" ]]; then
+              echo "::error::GitHub latest-release API returned HTTP ${HTTP_CODE}; no current version to increment."
+              cat "${RESPONSE_FILE}" >&2 || true
+              exit 1
+            fi
+            LATEST=$(grep -o '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' "${RESPONSE_FILE}" | sed -E 's/.*"([^"]+)"$/\1/' || true)
             if [[ -z "${LATEST}" ]]; then
-              VERSION="${BASE_VERSION}"
+              echo "::error::Latest release response contained no tag_name."
+              exit 1
+            fi
+            CURRENT="${LATEST#v}"
+            if [[ "${CURRENT}" == *.* ]]; then
+              PREFIX="${CURRENT%.*}"
+              LAST="${CURRENT##*.}"
             else
-              CURRENT="${LATEST#v}"
-              if [[ "${CURRENT}" == *.* ]]; then
-                PREFIX="${CURRENT%.*}"
-                LAST="${CURRENT##*.}"
-              else
-                PREFIX=""
-                LAST="${CURRENT}"
-              fi
-              NUMBER=$(echo "${LAST}" | sed -E 's/[^0-9].*$//')
-              NUMBER=$((NUMBER + 1))
-              if [[ -n "${PREFIX}" ]]; then
-                VERSION="${PREFIX}.${NUMBER}"
-              else
-                VERSION="${NUMBER}"
-              fi
+              PREFIX=""
+              LAST="${CURRENT}"
+            fi
+            NUMBER=$(echo "${LAST}" | sed -E 's/[^0-9].*$//')
+            if [[ -z "${NUMBER}" ]]; then
+              echo "::error::Could not parse a numeric version from tag ${LATEST}."
+              exit 1
+            fi
+            NUMBER=$((NUMBER + 1))
+            if [[ -n "${PREFIX}" ]]; then
+              VERSION="${PREFIX}.${NUMBER}"
+            else
+              VERSION="${NUMBER}"
             fi
             TAG_NAME="v${VERSION}"
           fi
