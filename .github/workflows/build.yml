@@ -33,7 +33,8 @@ jobs:
             TAG_NAME="${GITHUB_REF#refs/tags/}"
           else
             LINE=$(grep -m1 '<version>' thorium-ui/pom.xml)
-            if [[ "${LINE}" =~ <version>([^<]+)</version> ]]; then
+            RE='<version>([^<]+)</version>'
+            if [[ "${LINE}" =~ $RE ]]; then
               BASE_VERSION="${BASH_REMATCH[1]}"
             else
               echo "::error::Could not parse base version from thorium-ui/pom.xml."
@@ -53,7 +54,13 @@ jobs:
               cat "${RESPONSE_FILE}" >&2 || true
               exit 1
             fi
-            LATEST=$(grep -o '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' "${RESPONSE_FILE}" | sed -E 's/.*"([^"]+)"$/\\1/' || true)
+            LATEST_LINE=$(grep -o '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' "${RESPONSE_FILE}" || true)
+            RE='"tag_name"[[:space:]]*:[[:space:]]*"([^"]*)"'
+            if [[ "${LATEST_LINE}" =~ $RE ]]; then
+              LATEST="${BASH_REMATCH[1]}"
+            else
+              LATEST=""
+            fi
             if [[ -z "${LATEST}" ]]; then
               echo "::error::Latest release response contained no tag_name."
               exit 1
