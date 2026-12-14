@@ -105,7 +105,7 @@ public class UpdateManager {
             @Override
             protected Path call() throws Exception {
                 Path target = Paths.get(System.getProperty("java.io.tmpdir"), rel.assetName());
-                return SERVICE.download(rel.assetUrl(), target, bar::setProgress);
+                return SERVICE.download(rel.assetUrl(), target, p -> Platform.runLater(() -> bar.setProgress(p)));
             }
         };
         task.setOnSucceeded(e -> {
